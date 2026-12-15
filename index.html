@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel de Cotações</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+:root{
+  --bg:#f3f5f8; --surface:#ffffff; --line:#d9dfe7; --fg:#121a24; --muted:#586577;
+  --up:#0a7a43; --down:#b3261e; --warn-bg:#fff2d1; --warn-line:#b7791f; --accent:#1d4ed8;
+  --display:'Space Grotesk',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f1419; --surface:#1a222c; --line:#2a3542; --fg:#eef2f6; --muted:#a2afbd;
+  --up:#4ade80; --down:#ff7b72; --warn-bg:#3a2e12; --warn-line:#ffd27a; --accent:#8ab4f8; color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;padding:24px 16px}
+main{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+h1,h2{font-family:var(--display);margin:0}
+h1{font-size:28px} h2{font-size:17px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px}
+.sub{color:var(--muted);font-size:14px;margin-top:4px}
+button{font:inherit;font-weight:600;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer}
+button:hover{border-color:var(--accent)} button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.alerts{display:flex;flex-direction:column;gap:8px}
+.alert{background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:10px;padding:12px 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card.flag{border-color:var(--warn-line)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.price{font-family:var(--display);font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.chg{font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
+.up{color:var(--up)} .down{color:var(--down)}
+svg{width:100%;height:84px;display:block}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:13px;font-variant-numeric:tabular-nums}
+.stats span{display:block;color:var(--muted)}
+.d24,.note{font-size:13px;color:var(--muted)}
+.note.bad{color:var(--down)}
+.news{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:16px}
+.news ul{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;line-height:1.4}
+.news a{color:var(--accent)}
+.empty{color:var(--muted);padding:32px 0;text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Painel de Cotações</h1>
+      <div class="sub" id="status">Carregando cotações…</div>
+    </div>
+    <button id="reload" type="button">Atualizar</button>
+  </header>
+  <div class="alerts" id="alerts"></div>
+  <div class="grid" id="grid"><div class="empty">Carregando…</div></div>
+  <section class="news">
+    <h2 id="newsTitle">Notícias do dia</h2>
+    <div id="news"></div>
+  </section>
+</main>
+<script>
+var brl=function(v){return 'R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});};
+var pct=function(v){return (v>=0?'▲ +':'▼ −')+Math.abs(v).toFixed(2).replace('.',',')+'%';};
+var hm=function(t){return new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});};
+var dm=function(t){return new Date(t).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',timeZone:'America/Sao_Paulo'});};
+var el=function(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
+var NS='http://www.w3.org/2000/svg';
+function nearest(pts,t){var b=pts[0];pts.forEach(function(p){if(Math.abs(p[0]-t)<Math.abs(b[0]-t))b=p;});return b;}
+function chart(pts){
+  var svg=document.createElementNS(NS,'svg');
+  svg.setAttribute('viewBox','0 0 300 84');svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('role','img');svg.setAttribute('aria-label','Gráfico da última hora');
+  var ps=pts.map(function(p){return p[1];}),lo=Math.min.apply(null,ps),hi=Math.max.apply(null,ps),span=(hi-lo)||1;
+  var n=Math.max(pts.length-1,1);
+  var line=document.createElementNS(NS,'polyline');
+  line.setAttribute('points',pts.map(function(p,i){return (i/n*300).toFixed(1)+','+(78-((p[1]-lo)/span)*72).toFixed(1);}).join(' '));
+  line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');
+  line.setAttribute('stroke-width','2.5');line.setAttribute('vector-effect','non-scaling-stroke');
+  svg.appendChild(line);return svg;
+}
+function seguro(u){return /^https:\/\//.test(u)?u:null;}
+function render(data){
+  var grid=document.getElementById('grid'),alerts=document.getElementById('alerts');
+  grid.replaceChildren();alerts.replaceChildren();
+  if(!data||!data.assets||!data.assets.length){grid.appendChild(el('div','empty','Ainda não há cotações. O primeiro carregamento acontece na próxima hora cheia.'));return;}
+  document.getElementById('status').textContent='Atualizado às '+hm(data.updatedAt)+' · valores em reais · atualiza a cada hora';
+  data.assets.forEach(function(a){
+    var pts=a.points||[];
+    if(!pts.length){var vazio=el('article','card');vazio.appendChild(el('h2',null,a.name));vazio.appendChild(el('div','note bad',a.error||'Sem dados ainda.'));grid.appendChild(vazio);return;}
+    var last=pts[pts.length-1],tEnd=last[0];
+    var hour=pts.filter(function(p){return p[0]>=tEnd-3600000;});
+    if(hour.length<2)hour=pts.slice(-2);
+    var before=nearest(pts,tEnd-3600000),day=nearest(pts,tEnd-86400000);
+    var v1=(last[1]/before[1]-1)*100,v24=(last[1]/day[1]-1)*100;
+    var hi=Math.max.apply(null,hour.map(function(p){return p[1];})),lo=Math.min.apply(null,hour.map(function(p){return p[1];}));
+    var flag=Math.abs(v24)>7,cls=v1>=0?'up':'down';
+    if(flag){var al=el('div','alert');al.appendChild(el('strong',null,'Aviso: '));al.appendChild(document.createTextNode(a.name+(v24>0?' subiu ':' caiu ')+Math.abs(v24).toFixed(1).replace('.',',')+'% nas últimas 24 horas.'));alerts.appendChild(al);}
+    var c=el('article','card'+(flag?' flag':''));
+    var top=el('div','top');top.appendChild(el('h2',null,a.name));top.appendChild(el('span','chg '+cls,pct(v1)+' em 1h'));c.appendChild(top);
+    c.appendChild(el('div','price',brl(last[1])));
+    var svgWrap=el('div',cls);svgWrap.appendChild(chart(hour));c.appendChild(svgWrap);
+    var ax=el('div','axis');ax.appendChild(el('span',null,hm(hour[0][0])));ax.appendChild(el('span',null,hm(tEnd)));c.appendChild(ax);
+    var st=el('div','stats');
+    [['Há 1 hora',before[1]],['Máxima',hi],['Mínima',lo]].forEach(function(x){var d=el('div');d.appendChild(el('span',null,x[0]));d.appendChild(document.createTextNode(brl(x[1])));st.appendChild(d);});
+    c.appendChild(st);
+    var d24=el('div','d24','Em 24 horas: ');d24.appendChild(el('strong',v24>=0?'up':'down',pct(v24)));c.appendChild(d24);
+    if(a.closed)c.appendChild(el('div','note','Mercado fechado: mostrando o último valor.'));
+    if(a.error)c.appendChild(el('div','note bad',a.error+' Mostrando o último valor salvo.'));
+    grid.appendChild(c);
+  });
+  var n=document.getElementById('news');n.replaceChildren();
+  if(data.news&&data.news.items&&data.news.items.length){
+    document.getElementById('newsTitle').textContent='Notícias do dia · '+dm(data.news.generatedAt)+' às '+hm(data.news.generatedAt);
+    data.news.items.forEach(function(it){
+      var box=el('div');box.appendChild(el('strong',null,it.name));
+      var ul=el('ul');
+      if(!it.headlines||!it.headlines.length){ul.appendChild(el('li',null,'Sem notícias encontradas.'));}
+      else it.headlines.forEach(function(h){
+        var li=el('li'),u=seguro(h.link);
+        if(u){var a=el('a',null,h.title);a.href=u;a.target='_blank';a.rel='noopener noreferrer';li.appendChild(a);}else li.appendChild(document.createTextNode(h.title));
+        if(h.source)li.appendChild(el('span','note',' · '+h.source));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);n.appendChild(box);
+    });
+  } else n.appendChild(el('p','sub','O resumo é gerado todo dia a partir das 5h.'));
+}
+function load(){
+  fetch('data.json?'+Date.now()).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();})
+    .then(render).catch(function(){document.getElementById('status').textContent='Não consegui carregar as cotações. Tente atualizar.';});
+}
+document.getElementById('reload').addEventListener('click',load);
+load();setInterval(load,3600000);
+</script>
+</body>
+</html>
